@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <title>Nexora Motors | VR Showroom (Dark Cinematic Theme)</title>
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+
+  <script>
+    // 1. CAR SELECTION SYSTEM
+    AFRAME.registerComponent('select-car', {
+      schema: {
+        message: { type: 'string' },
+        price: { type: 'string' },
+        model: { type: 'selector' },
+        audioId: { type: 'string' } 
+      },
+      init: function () {
+        this.el.addEventListener('click', () => {
+          document.querySelector('#infoText').setAttribute('value', this.data.message);
+          document.querySelector('#priceText').setAttribute('value', this.data.price);
+
+          document.querySelectorAll('.car-model').forEach(m => m.setAttribute('visible', false));
+          
+          if (this.data.model) {
+            this.data.model.setAttribute('visible', true);
+          }
+
+          // AUDIO HANDLING
+          const audioPlayer = document.querySelector('#showroom-audio');
+          if (audioPlayer && this.data.audioId) {
+            audioPlayer.components.sound.stopSound();
+            audioPlayer.setAttribute('sound', 'src', this.data.audioId);
+            setTimeout(() => {
+              audioPlayer.components.sound.playSound();
+            }, 50);
+          }
+        });
+      }
+    });
+
+    // 2. AI COLOR CUSTOMIZER (FIXED: Removed 'base' so the car body actually gets painted!)
+    AFRAME.registerComponent('customize-color', {
+      schema: { color: { type: 'color' }, colorName: { type: 'string' } },
+      init: function () {
+        this.el.addEventListener('click', () => {
+          const cars = document.querySelectorAll('.car-model');
+          let visibleCar = null;
+          cars.forEach(car => { if (car.getAttribute('visible') === true) visibleCar = car; });
+
+          if (visibleCar) {
+            const mesh = visibleCar.getObject3D('mesh');
+            if (mesh) {
+              mesh.traverse((node) => {
+                if (node.isMesh && node.material) {
+                  let materials = Array.isArray(node.material) ? node.material : [node.material];
+                  materials.forEach(mat => {
+                    const matName = mat.name ? mat.name.toLowerCase() : '';
+                    const nodeName = node.name ? node.name.toLowerCase() : '';
+                    let isTransparent = mat.transparent === true || mat.opacity < 1;
+                    
+                    // Removed 'base' and 'floor' so we don't accidentally ignore the car's main body
+                    const excludedWords = ['glass', 'window', 'windshield', 'tire', 'wheel', 'rubber', 'light', 'lamp', 'interior', 'grill', 'trim', 'black', 'pedestal', 'platform'];
+                    
+                    let isExcludedPart = false;
+                    for (let i = 0; i < excludedWords.length; i++) {
+                      if (matName.includes(excludedWords[i]) || nodeName.includes(excludedWords[i])) {
+                        isExcludedPart = true; break;
+                      }
+                    }
+                    if (!isTransparent && !isExcludedPart && mat.color) {
+                      mat.color.set(new THREE.Color(this.data.color));
+                      mat.needsUpdate = true;
+                    }
+                  });
+                }
+              });
+            }
+            document.querySelector('#aiStatusText').setAttribute('value', 'AI Applied: ' + this.data.colorName);
+          }
+        });
+      }
+    });
+
+    // 3. THUMBSTICK ROTATION
+    AFRAME.registerComponent('thumbstick-turn', {
+      schema: { speed: { type: 'number', default: 2 } },
+      init: function () {
+        this.el.addEventListener('thumbstickmoved', (evt) => {
+          const x = evt.detail.x;
+          if (Math.abs(x) > 0.2) {
+            const rig = document.querySelector('#rig');
+            if (!rig) return;
+            const rotation = rig.getAttribute('rotation');
+            rotation.y -= x * this.data.speed;
+            rig.setAttribute('rotation', rotation);
+          }
+        });
+      }
+    });
+
+    // 4. MODEL CLEANER (FIXED: Removed 'base' so it stops deleting the car body)
+    AFRAME.registerComponent('clean-model', {
+      init: function () {
+        this.el.addEventListener('model-loaded', () => {
+          const mesh = this.el.getObject3D('mesh');
+          if (mesh) {
+            mesh.traverse((node) => {
+              if (node.isMesh) {
+                const nodeName = node.name ? node.name.toLowerCase() : '';
+                const matName = node.material && node.material.name ? node.material.name.toLowerCase() : '';
+                
+                // Only targeting specific known background elements now
+                const badWords = ['backdrop', 'plane0', 'pedestal', 'platform']; 
+                badWords.forEach(word => {
+                  if (nodeName.includes(word) || matName.includes(word)) {
+                    node.visible = false; 
+                  }
+                });
+              }
+            });
+          }
+        });
+      }
+    });
+  </script>
+</head>
+
+<body>
+<a-scene raycaster="objects: .clickable" cursor="rayOrigin: mouse">
+
+  <!-- BACKGROUND: Pitch Black Sky -->
+  <a-sky color="#020202"></a-sky>
+
+  <!-- ASSETS -->
+  <a-assets>
+      <img id="x1-img" src="images/Nexora Motors X1 logo design.jpg" alt="Nexora X1">
+      <img id="v8r-img" src="images/V8R sports logo with fiery glow.jpg" alt="Nexora v8r">
+      <img id="evolve-img" src="images/Evolve luxury sedan logo design.jpg" alt="Nexora evolve">
+      <img id="nexoralogo" src="images/Nexora Motors_ Drive the Future.jpg" alt="Company Logo">
+      
+      <a-asset-item id="x1Model" src="models/gourami_-_luxury_saloon.glb"></a-asset-item>
+      <a-asset-item id="v8rModel" src="models/bumblebee_prototype_chevrolet_car_3d_model.glb"></a-asset-item>
+      <a-asset-item id="evolveModel" src="models/2018_audi_rs_3_sportback.glb"></a-asset-item>
+
+      <audio id="audio-x1" src="audio/x1_audio.mp3"></audio>
+      <audio id="audio-v8r" src="audio/v8r_audio.mp3"></audio>
+      <audio id="audio-evolve" src="audio/evolve_audio.mp3"></audio>
+  </a-assets>
+
+  <!-- GLOBAL AUDIO PLAYER ENTITY -->
+  <a-entity id="showroom-audio" sound="volume: 1.5; autoplay: false"></a-entity>
+
+  <!-- CAMERA RIG -->
+  <a-entity id="rig" position="0 0 3" wasd-controls>
+    <a-entity camera look-controls position="0 1.6 0"></a-entity>
+    <a-entity laser-controls="hand: left" position="-0.3 1.4 -0.5" raycaster="objects: .clickable" thumbstick-turn></a-entity>
+    <a-entity laser-controls="hand: right" position="0.3 1.4 -0.5" raycaster="objects: .clickable" thumbstick-turn></a-entity>
+  </a-entity>
+
+  <!-- CINEMATIC SHOWROOM LIGHTING -->
+  <a-entity light="type: ambient; intensity: 0.2; color: #ffffff"></a-entity>
+  <a-entity id="car-target" position="0 -0.6 0"></a-entity>
+  <a-entity light="type: spot; intensity: 3; color: #ffffff; angle: 40; penumbra: 0.5; target: #car-target" position="-5 5 2"></a-entity>
+  <a-entity light="type: spot; intensity: 3; color: #ffffff; angle: 40; penumbra: 0.5; target: #car-target" position="5 5 2"></a-entity>
+  <a-entity light="type: point; intensity: 0.8; color: #ffffff; distance: 10" position="0 2 -4"></a-entity>
+
+  <!-- ENCLOSED ROOM (DARK LUXURY THEME) -->
+  <a-plane position="0 -1 0" rotation="-90 0 0" width="14" height="14" color="#0a0a0a"></a-plane> 
+  <a-plane position="0 5 0" rotation="90 0 0" width="14" height="14" color="#050505"></a-plane>   
+  <a-plane position="0 2 -7" width="14" height="6" color="#111111"></a-plane>                     
+  <a-plane position="-7 2 0" rotation="0 90 0" width="14" height="6" color="#111111"></a-plane>   
+  <a-plane position="7 2 0" rotation="0 -90 0" width="14" height="6" color="#111111"></a-plane>   
+  <a-plane position="0 2 7" rotation="0 180 0" width="14" height="6" color="#111111"></a-plane>   
+
+  <!-- UI TEXT -->
+  <a-text id="titleText" value="NEXORA MOTORS VR STUDIO" position="0 4.5 -6.9" align="center" width="12" color="#FFFFFF"></a-text>
+  <a-text id="infoText" value="Click a vehicle to explore" position="0 3.8 -6.9" align="center" width="8" color="#CCCCCC"></a-text>
+  <a-text id="priceText" value="" position="0 3.3 -6.9" align="center" width="8" color="#00FFCC"></a-text>
+
+  <!-- 3D CAR MODELS -->
+  <a-entity id="x1-3D" class="car-model" gltf-model="#x1Model" position="0 -0.6 0" scale="1 1 1" visible="false" clean-model
+            animation="property: rotation; dur: 20000; loop: true; to: 0 360 0"></a-entity>
+
+  <a-entity id="v8r-3D" class="car-model" gltf-model="#v8rModel" position="0 -0.6 0" scale="1 1 1" visible="false" clean-model
+            animation="property: rotation; dur: 20000; loop: true; to: 0 360 0"></a-entity>
+
+  <a-entity id="evolve-3D" class="car-model" gltf-model="#evolveModel" position="0 -0.6 0" scale="1 1 1" visible="false" clean-model
+            animation="property: rotation; dur: 20000; loop: true; to: 0 360 0"></a-entity>
+
+  <!-- CLICKABLE BUTTONS (Bright flat shader applied) -->
+  <a-plane class="clickable" src="#x1-img" material="shader: flat; color: #ffffff" position="-3 1.6 -6.95" width="1.8" height="1.8"
+           select-car="message: Nexora X1 - Smart SUV; price: INR 35,00,000; model: #x1-3D; audioId: #audio-x1">
+           <a-text value="X1 SUV" position="0 -1.2 0" align="center" color="#FFFFFF"></a-text>
+  </a-plane>
+
+  <a-plane class="clickable" src="#v8r-img" material="shader: flat; color: #ffffff" position="0 1.6 -6.95" width="1.8" height="1.8"
+           select-car="message: Nexora V8R - Sports; price: INR 1,20,00,000; model: #v8r-3D; audioId: #audio-v8r">
+           <a-text value="V8R SPORTS" position="0 -1.2 0" align="center" color="#FFFFFF"></a-text>
+  </a-plane>
+
+  <a-plane class="clickable" src="#evolve-img" material="shader: flat; color: #ffffff" position="3 1.6 -6.95" width="1.8" height="1.8"
+           select-car="message: Nexora Evolve - Sedan; price: INR 45,00,000; model: #evolve-3D; audioId: #audio-evolve">
+           <a-text value="EVOLVE SEDAN" position="0 -1.2 0" align="center" color="#FFFFFF"></a-text>
+  </a-plane>
+
+  <!-- AI CUSTOMIZER -->
+  <a-text value="AI COLOR CUSTOMIZER" position="6.8 3.5 0" rotation="0 -90 0" align="center" width="8" color="#FFFFFF"></a-text>
+  <a-text id="aiStatusText" value="Select a color" position="6.8 2.8 0" rotation="0 -90 0" align="center" width="6" color="#CCCCCC"></a-text>
+
+  <!-- Yellow Button -->
+  <a-plane class="clickable" color="#FFCC00" material="shader: flat" position="6.8 1.8 -2" rotation="0 -90 0" width="1.2" height="1.2" 
+           customize-color="color: #FFCC00; colorName: Solar Yellow"></a-plane>
+           
+  <!-- Green Button -->
+  <a-plane class="clickable" color="#00FF00" material="shader: flat" position="6.8 1.8 0" rotation="0 -90 0" width="1.2" height="1.2" 
+           customize-color="color: #00FF00; colorName: Emerald Green"></a-plane>
+           
+  <!-- Red Button -->
+  <a-plane class="clickable" color="#FF0000" material="shader: flat" position="6.8 1.8 2" rotation="0 -90 0" width="1.2" height="1.2" 
+           customize-color="color: #FF0000; colorName: Crimson Red"></a-plane>
+
+  <!-- LEFT WALL LOGO -->
+  <a-image src="#nexoralogo" material="shader: flat" rotation="0 90 0" position="-6.99 2 0" width="4" height="2"></a-image>
+
+</a-scene>
+</body>
+</html>
